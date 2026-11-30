@@ -9,9 +9,9 @@ use App\Http\Requests\User\StoreUserRequest;
 use App\Http\Requests\User\UpdateUserRequest;
 use App\Models\Profile;
 use App\Models\VRACore\VRACContributorName;
+use App\Support\UploadedPicture;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
-use Jcupitt\Vips\Image;
 
 /**
  * @group Usuários
@@ -76,47 +76,20 @@ class UserController extends Controller
         if ($request->filled('password')) $user->password = Hash::make($request->input('password'));
 
         if ($request->hasFile('avatar')) {
+            $previousAvatar = $user->avatar_path;
+            $filename = 'avatars/users/'.$user->id.'.webp';
 
-            if ($user->avatar_path) {
-                Storage::disk('public')->delete($user->avatar_path);
-            }
-
-            $filename = 'avatars/users/' . $user->id . '.webp';
-            $destPath  = Storage::disk('public')->path($filename);
-            $uploadedFile = $request->file('avatar');
-
-            $image = Image::newFromBuffer(
-                $uploadedFile->getContent(),
-                '',
-                ['access' => 'sequential', 'autorotate' => true]
-            );
-
-            $width  = $image->width;
-            $height = $image->height;
-
-            $minSide = min($width, $height);
-
-            $image = $image->crop(
-                (int) (($width  - $minSide) / 2),
-                (int) (($height - $minSide) / 2),
-                $minSide,
-                $minSide
-            );
-
-            $image = $image->thumbnail_image(400, [
-                'height' => 400,
-                'size' => 'force',
-            ]);
-
-            $image->writeToFile($destPath, [
-                'Q'             => 82,
-                'strip'         => true,
-            ]);
+            // Só substitui o avatar anterior depois de processar o novo.
+            UploadedPicture::storeAvatar($filename, UploadedPicture::avatar($request->file('avatar')->getContent()));
 
             $user->avatar_path = $filename;
         }
 
         $user->save();
+
+        if (! empty($previousAvatar) && $previousAvatar !== $user->avatar_path) {
+            Storage::disk('public')->delete($previousAvatar);
+        }
 
         return new UserResource($user);
     }

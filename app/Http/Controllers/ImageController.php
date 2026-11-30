@@ -17,11 +17,14 @@ use App\Models\VRACore\VRACImage;
 use App\Models\VRACore\VRACRight;
 use App\Models\VRACore\VRACTitle;
 use App\Services\ImageSearchService;
+use App\Support\UploadedPicture;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Jcupitt\Vips\Exception as VipsException;
 use Jcupitt\Vips\Image as VipsImage;
 
 /**
@@ -63,16 +66,32 @@ class ImageController extends Controller
 
     public function store(StoreImageRequest $request)
     {
+        // Processa o arquivo antes de gravar no banco: se não der para ler, não sobra registro sem imagem.
+        try {
+            $uploaded = UploadedPicture::load($request->file('image')->getContent());
+
+            // JPEG não tem transparência: sem isto o fundo transparente vira preto.
+            if ($uploaded->hasAlpha()) {
+                $uploaded = $uploaded->colourspace('srgb')->flatten(['background' => [255, 255, 255]]);
+            }
+
+            // capture dimensions after applying the EXIF orientation
+            $origWidth = $uploaded->width;
+            $origHeight = $uploaded->height;
+            $converted = $uploaded->writeToBuffer('.jpg');
+        } catch (VipsException $e) {
+            report($e);
+
+            throw ValidationException::withMessages([
+                'image' => 'Não foi possível processar este arquivo de imagem. Verifique se ele não está corrompido.',
+            ]);
+        }
+
         $image = new VRACImage;
         $image->user_id = $request->input('user_id');
         $image->collective_id = $request->input('collective_id');
         $image->save();
 
-        // load original into vips from uploaded buffer and capture original dimensions
-        $uploaded = VipsImage::newFromBuffer($request->file('image')->getContent(), '', ['access' => 'sequential', 'autorotate' => true]);
-        $origWidth = $uploaded->width ?? null;
-        $origHeight = $uploaded->height ?? null;
-        $converted = $uploaded->writeToBuffer('.jpg');
         Storage::disk('public')->put($image->path('original'), $converted);
 
         $title = new VRACTitle;

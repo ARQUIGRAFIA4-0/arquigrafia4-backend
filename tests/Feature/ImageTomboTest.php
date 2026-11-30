@@ -46,6 +46,19 @@ class ImageTomboTest extends TestCase
         $this->assertDatabaseHas('vrac_images', ['id' => $image->id, 'tombo' => 'FAU-123']);
     }
 
+    public function test_update_without_tombo_keeps_the_current_value(): void
+    {
+        $owner = $this->createUser();
+        $image = VRACImage::create(['user_id' => $owner->id, 'tombo' => 'FICA']);
+
+        Passport::actingAs($owner);
+
+        $response = $this->putJson("/api/images/{$image->id}", ['title' => 'Novo título']);
+
+        $response->assertStatus(200)->assertJsonPath('data.tombo', 'FICA');
+        $this->assertDatabaseHas('vrac_images', ['id' => $image->id, 'tombo' => 'FICA']);
+    }
+
     public function test_non_owner_cannot_update_the_tombo(): void
     {
         $image = VRACImage::create([
