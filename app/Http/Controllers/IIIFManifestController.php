@@ -143,6 +143,11 @@ class IIIFManifestController extends Controller
     }
 
     private function getThumbnail($image) {
+        // Sem tamanhos salvos não há como montar a URL da miniatura.
+        if (empty($image->sizes['thumb']['width']) || empty($image->sizes['thumb']['height'])) {
+            return null;
+        }
+
         $thumbnail = [
             'id' => $image->path('thumb', 'url'),
             'type' => 'Image',
@@ -161,7 +166,7 @@ class IIIFManifestController extends Controller
             'description' => $description ? ['none' => [$description]] : null,
             'metadata' => $metadata,
             'items' => [$canvas],
-            'thumbnail' => [$thumbnail]
+            'thumbnail' => $thumbnail ? [$thumbnail] : null
         ];
 
         return array_filter($manifest, fn($value) => !is_null($value) && $value !== '');

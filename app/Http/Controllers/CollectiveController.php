@@ -7,8 +7,8 @@ use App\Http\Requests\Collective\StoreCollectiveRequest;
 use App\Http\Requests\Collective\UpdateCollectiveRequest;
 use App\Http\Resources\CollectiveResource;
 use App\Models\Collective;
+use App\Support\UploadedPicture;
 use Illuminate\Support\Facades\Storage;
-use Jcupitt\Vips\Image;
 
 /**
  * @group Coletivos
@@ -35,39 +35,19 @@ class CollectiveController extends Controller
         $collective->description = $request->input('description');
         $collective->socials = $request->input('socials');
 
+        // Processa o avatar antes de criar o coletivo: um arquivo ilegível não deixa registro pela metade.
+        $avatar = $request->hasFile('avatar')
+            ? UploadedPicture::avatar($request->file('avatar')->getContent())
+            : null;
+
         $collective->save();
 
-        if ($request->hasFile('avatar')) {
-            $filename = 'avatars/collectives/' . $collective->id . '.webp';
-            $destPath = Storage::disk('public')->path($filename);
-            $uploadedFile = $request->file('avatar');
+        // Creator becomes admin
+        $collective->members()->attach($request->user()->id, ['role' => 'admin']);
 
-            $image = Image::newFromBuffer(
-                $uploadedFile->getContent(),
-                '',
-                ['access' => 'sequential', 'autorotate' => true]
-            );
-
-            $width  = $image->width;
-            $height = $image->height;
-            $minSide = min($width, $height);
-
-            $image = $image->crop(
-                (int) (($width  - $minSide) / 2),
-                (int) (($height - $minSide) / 2),
-                $minSide,
-                $minSide
-            );
-
-            $image = $image->thumbnail_image(400, [
-                'height' => 400,
-                'size' => 'force',
-            ]);
-
-            $image->writeToFile($destPath, [
-                'Q'     => 82,
-                'strip' => true,
-            ]);
+        if ($avatar !== null) {
+            $filename = 'avatars/collectives/'.$collective->id.'.webp';
+            UploadedPicture::storeAvatar($filename, $avatar);
 
             $collective->avatar_path = $filename;
             $collective->save();
@@ -76,9 +56,6 @@ class CollectiveController extends Controller
         if ($request->filled('subjects')) {
             $collective->subjects()->sync($request->input('subjects'));
         }
-
-        // Creator becomes admin
-        $collective->members()->attach($request->user()->id, ['role' => 'admin']);
 
         $collective->load('members', 'subjects');
 
@@ -118,45 +95,20 @@ class CollectiveController extends Controller
         }
 
         if ($request->hasFile('avatar')) {
-            if ($collective->avatar_path) {
-                Storage::disk('public')->delete($collective->avatar_path);
-            }
+            $previousAvatar = $collective->avatar_path;
+            $filename = 'avatars/collectives/'.$collective->id.'.webp';
 
-            $filename = 'avatars/collectives/' . $collective->id . '.webp';
-            $destPath = Storage::disk('public')->path($filename);
-            $uploadedFile = $request->file('avatar');
-
-            $image = Image::newFromBuffer(
-                $uploadedFile->getContent(),
-                '',
-                ['access' => 'sequential', 'autorotate' => true]
-            );
-
-            $width  = $image->width;
-            $height = $image->height;
-            $minSide = min($width, $height);
-
-            $image = $image->crop(
-                (int) (($width  - $minSide) / 2),
-                (int) (($height - $minSide) / 2),
-                $minSide,
-                $minSide
-            );
-
-            $image = $image->thumbnail_image(400, [
-                'height' => 400,
-                'size' => 'force',
-            ]);
-
-            $image->writeToFile($destPath, [
-                'Q'     => 82,
-                'strip' => true,
-            ]);
+            // Só substitui o avatar anterior depois de processar o novo.
+            UploadedPicture::storeAvatar($filename, UploadedPicture::avatar($request->file('avatar')->getContent()));
 
             $collective->avatar_path = $filename;
         }
 
         $collective->save();
+
+        if (! empty($previousAvatar) && $previousAvatar !== $collective->avatar_path) {
+            Storage::disk('public')->delete($previousAvatar);
+        }
 
         if ($request->has('subjects')) {
             $collective->subjects()->sync($request->input('subjects') ?? []);
