@@ -152,7 +152,10 @@ class AuthController extends Controller
 
     public function me()
     {
-        $loggedUser = Auth::user()->load('collectives');
+        // Única resposta que mostra o e-mail: é o do próprio usuário logado.
+        $loggedUser = Auth::user()
+            ->load('collectives')
+            ->makeVisible(['email', 'email_verified_at']);
 
         return response()->json([
             'user' => $loggedUser,
