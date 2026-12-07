@@ -228,13 +228,7 @@ class ImageSearchService
 
     protected function filterByTechniqueIds(Builder $query, array $ids): Builder
     {
-        foreach ($ids as $id) {
-            $query->whereHas('techniques', function (Builder $q) use ($id) {
-                $q->where('vrac_techniques.id', $id);
-            });
-        }
-
-        return $query;
+        return $this->filterByVocabularyIds($query, 'techniques', 'vrac_techniques', $ids);
     }
 
     protected function filterByWorkTypeIds(Builder $query, array $ids): Builder

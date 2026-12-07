@@ -317,14 +317,6 @@ class ImageController extends Controller
     public function searchSuggestions(ImageSearchService $searchService)
     {
         return Cache::remember('image.search-suggestions', 86400, function () use ($searchService) {
-            $top = fn (string $pivot, string $table, string $fk, string $label) => DB::table($pivot)
-                ->join($table, "{$pivot}.{$fk}", '=', "{$table}.id")
-                ->select("{$table}.id", "{$table}.{$label} as term", DB::raw('COUNT(*) as total'))
-                ->groupBy("{$table}.id", "{$table}.{$label}")
-                ->orderByDesc('total')
-                ->limit(10)
-                ->get(['id', 'term']);
-
             $topSubjects = fn (string $joinTable, string $joinCol) => DB::table('image_subject')
                 ->join('vrac_subjects', 'image_subject.subject_id', '=', 'vrac_subjects.id')
                 ->join($joinTable, DB::raw('LOWER(vrac_subjects.term)'), '=', DB::raw("LOWER({$joinTable}.{$joinCol})"))
@@ -361,7 +353,7 @@ class ImageController extends Controller
             return response()->json([
                 'work_types' => $searchService->topVocabularyByTag('vrac_work_types'),
                 'materials' => $searchService->topVocabularyByTag('vrac_materials'),
-                'techniques' => $top('image_technique', 'vrac_techniques', 'technique_id', 'label'),
+                'techniques' => $searchService->topVocabularyByTag('vrac_techniques'),
                 'style_periods' => $searchService->topVocabularyByTag('vrac_style_periods'),
                 'cultural_contexts' => $searchService->topVocabularyByTag('vrac_cultural_contexts'),
                 'contributors' => DB::table('agent_image')
