@@ -43,6 +43,9 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        // O e-mail é um dado privado: só o próprio usuário o recebe (GET /api/me).
+        'email',
+        'email_verified_at',
     ];
 
     /**
