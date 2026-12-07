@@ -24,7 +24,7 @@ class SearchImageRequest extends FormRequest
             'subject_term.*' => ['description' => '', 'example' => null],
             'work' => ['description' => 'Filtra por UUIDs de obras. Com vários valores, a imagem precisa estar vinculada a todas (E).', 'type' => 'string[]', 'example' => 'No-example'],
             'work.*' => ['description' => '', 'example' => null],
-            'technique' => ['description' => 'Filtra por UUIDs de técnicas (vrac-techniques). Com vários valores, a imagem precisa ter todas (E).', 'type' => 'string[]', 'example' => 'No-example'],
+            'technique' => ['description' => 'Filtra por UUIDs de técnicas (vrac-techniques). Também retorna imagens com um assunto (tag) de mesmo texto. Com vários valores, a imagem precisa ter todas (E).', 'type' => 'string[]', 'example' => 'No-example'],
             'technique.*' => ['description' => '', 'example' => null],
             'work_type' => ['description' => 'Filtra por UUIDs de tipos de obra (vrac-work-types). Também retorna imagens com um assunto (tag) de mesmo texto. Com vários valores, a imagem precisa ter todos (E).', 'type' => 'string[]', 'example' => 'No-example'],
             'work_type.*' => ['description' => '', 'example' => null],
