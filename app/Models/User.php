@@ -46,6 +46,15 @@ class User extends Authenticatable
         // O e-mail é um dado privado: só o próprio usuário o recebe (GET /api/me).
         'email',
         'email_verified_at',
+        'email_notifications',
+    ];
+
+    /**
+     * Default values, so a freshly created model already has them.
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'email_notifications' => true,
     ];
 
     /**
@@ -59,6 +68,7 @@ class User extends Authenticatable
             'name' => 'string',
             'email' => 'string',
             'email_verified_at' => 'datetime',
+            'email_notifications' => 'boolean',
             'password' => 'hashed',
             'legacy_id' => 'integer',
             'avatar_path' => 'string',

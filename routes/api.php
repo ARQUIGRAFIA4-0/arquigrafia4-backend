@@ -93,6 +93,7 @@ Route::middleware('auth:api')->group(function () {
 
     Route::apiResource('vrac-works', VRACWorkController::class)->only(['store', 'update', 'destroy']);
     Route::get('me', [AuthController::class, 'me']);
+    Route::patch('me/notifications', [AuthController::class, 'updateNotificationPreference']);
     Route::post('logout', [AuthController::class, 'logout']);
     Route::apiResource('images', ImageController::class)->only(['store', 'update', 'destroy']);
 
