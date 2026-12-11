@@ -1,5 +1,5 @@
 [Unit]
-Description=Arquigrafia queue worker (IIIF tiling + map tiles)
+Description=Arquigrafia queue worker (IIIF tiling + map tiles + e-mails de notificação)
 After=network.target mysql.service
 
 [Service]
@@ -13,8 +13,10 @@ RestartSec=5
 WorkingDirectory=/var/www/arquigrafia-backend
 # --max-time recycles the process hourly (releases memory / libvips FFI handles).
 # --tries + backoff are also set on the job class; keep them consistent.
+# --queue=mail,default: os e-mails de notificação (rápidos) passam na frente do
+# processamento de imagens.
 ExecStart=/usr/bin/php /var/www/arquigrafia-backend/artisan queue:work database \
-    --queue=default --sleep=3 --tries=3 --timeout=900 --max-time=3600
+    --queue=mail,default --sleep=3 --tries=3 --timeout=900 --max-time=3600
 # Graceful stop lets the current job finish.
 ExecReload=/usr/bin/php /var/www/arquigrafia-backend/artisan queue:restart
 

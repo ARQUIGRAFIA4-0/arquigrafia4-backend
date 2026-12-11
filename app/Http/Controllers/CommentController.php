@@ -7,6 +7,7 @@ use App\Http\Requests\Comment\UpdateCommentRequest;
 use App\Http\Resources\CommentResource;
 use Illuminate\Http\Request;
 use App\Models\Comment;
+use App\Notifications\ImageCommentCreated;
 use Illuminate\Http\JsonResponse;
 
 class CommentController extends Controller
@@ -52,6 +53,13 @@ class CommentController extends Controller
             'content'   => $request->content,
             'parent_id' => $request->parent_id, // null se for comentário raiz
         ]);
+
+        // Avisa quem enviou a imagem (não quando a pessoa comenta na própria imagem).
+        $image = $comment->image;
+        $owner = $image?->user;
+        if ($owner && $owner->id !== $request->user()->id) {
+            $owner->notify(new ImageCommentCreated($request->user(), $image, $comment));
+        }
 
         return (new CommentResource($comment->load('user')))
             ->response()

@@ -47,7 +47,7 @@
 @isset($actionText)
 <x-slot:subcopy>
 @lang(
-    "Se estiver tendo problemas em clicar no botão \":actionText\", copie e cole o link a seguir:".
+    "Se estiver tendo problemas em clicar no botão \":actionText\", copie e cole o link a seguir:",
     [
         'actionText' => $actionText,
     ]

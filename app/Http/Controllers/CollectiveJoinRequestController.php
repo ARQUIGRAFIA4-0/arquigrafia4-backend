@@ -8,6 +8,9 @@ use App\Http\Resources\UserResource;
 use App\Models\Collective;
 use App\Models\CollectiveJoinRequest;
 use App\Models\User;
+use App\Notifications\CollectiveJoinRequestCreated;
+use App\Notifications\CollectiveJoinRequestReviewed;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Http\JsonResponse;
 
 /**
@@ -52,6 +55,12 @@ class CollectiveJoinRequestController extends Controller
             'user_id'       => $user->id,
             'status'        => 'pending',
         ]);
+
+        // Avisa todos os admins do coletivo.
+        Notification::send(
+            $collective->admins()->get(),
+            new CollectiveJoinRequestCreated($user, $collective, $joinRequest),
+        );
 
         return response()->json(['data' => $joinRequest], 201);
     }
@@ -122,6 +131,9 @@ class CollectiveJoinRequestController extends Controller
         } else {
             $joinRequest->update(['status' => 'rejected']);
         }
+
+        // Avisa quem pediu.
+        $user->notify(new CollectiveJoinRequestReviewed($request->user(), $collective, $joinRequest));
 
         return response()->json(['data' => $joinRequest->fresh()]);
     }

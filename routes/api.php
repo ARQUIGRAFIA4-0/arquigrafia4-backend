@@ -37,6 +37,8 @@ use App\Http\Controllers\CommentController;
 use App\Http\Controllers\CommentLikeController;
 use App\Http\Controllers\BinomialEvaluationController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\NotificationPreferenceController;
 use App\Http\Controllers\RouteController;
 
 // álbumes
@@ -93,6 +95,13 @@ Route::middleware('auth:api')->group(function () {
 
     Route::apiResource('vrac-works', VRACWorkController::class)->only(['store', 'update', 'destroy']);
     Route::get('me', [AuthController::class, 'me']);
+
+    // Notificações (central do sino) e preferências de e-mail
+    Route::get('notifications', [NotificationController::class, 'index']);
+    Route::post('notifications/read-all', [NotificationController::class, 'markAllAsRead']);
+    Route::post('notifications/{notification}/read', [NotificationController::class, 'markAsRead']);
+    Route::get('me/notification-preferences', [NotificationPreferenceController::class, 'show']);
+    Route::put('me/notification-preferences', [NotificationPreferenceController::class, 'update']);
     Route::post('logout', [AuthController::class, 'logout']);
     Route::apiResource('images', ImageController::class)->only(['store', 'update', 'destroy']);
 

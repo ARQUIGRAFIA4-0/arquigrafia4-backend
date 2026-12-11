@@ -16,6 +16,7 @@ use App\Models\VRACore\VRACDescription;
 use App\Models\VRACore\VRACImage;
 use App\Models\VRACore\VRACRight;
 use App\Models\VRACore\VRACTitle;
+use App\Notifications\ImageDeleted;
 use App\Services\ImageSearchService;
 use App\Support\UploadedPicture;
 use Illuminate\Http\Request;
@@ -290,9 +291,18 @@ class ImageController extends Controller
             abort(403);
         }
 
+        // Outra pessoa do coletivo excluindo: avisa quem enviou. O aviso é
+        // montado antes de excluir, porque guarda o título da imagem.
+        $owner = $image->user;
+        $deletedNotice = (! $isOwner && $owner) ? new ImageDeleted($request->user(), $image) : null;
+
         Storage::disk('public')->deleteDirectory($image->path('base'));
 
         $image->delete();
+
+        if ($deletedNotice) {
+            $owner->notify($deletedNotice);
+        }
 
         Cache::forget('locations.geojson');
 

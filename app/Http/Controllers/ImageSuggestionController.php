@@ -3,6 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\ImageSuggestion;
+use App\Models\User;
+use App\Notifications\ImageSuggestionCreated;
+use App\Notifications\ImageSuggestionReviewed;
 use App\Models\VRACore\VRACImage;
 use App\Models\VRACore\VRACSubject;
 use Illuminate\Http\Request;
@@ -78,6 +81,12 @@ class ImageSuggestionController extends Controller
         $suggestion->status = 'pending';
         $suggestion->payload = $request->input('payload');
         $suggestion->save();
+
+        // Avisa quem enviou a imagem (não quando a pessoa sugere na própria imagem).
+        $owner = $image->user;
+        if ($owner && $owner->id !== $request->user()->id) {
+            $owner->notify(new ImageSuggestionCreated($request->user(), $image, $suggestion));
+        }
 
         return response()->json([
             'suggestion' => $suggestion,
@@ -240,6 +249,8 @@ class ImageSuggestionController extends Controller
             $imageSuggestion->save();
         });
 
+        $this->notifySuggester($request->user(), $image, $imageSuggestion);
+
         return response()->json([
             'message' => 'Sugestão revisada com sucesso.',
             'suggestion' => $imageSuggestion->fresh(['image', 'user', 'reviewer']),
@@ -278,9 +289,24 @@ class ImageSuggestionController extends Controller
         $imageSuggestion->review_note = $request->input('review_note');
         $imageSuggestion->save();
 
+        $this->notifySuggester($request->user(), $image, $imageSuggestion);
+
         return response()->json([
             'message' => 'Sugestão rejeitada com sucesso.',
             'suggestion' => $imageSuggestion->fresh(['image', 'user', 'reviewer']),
         ]);
+    }
+
+    /**
+     * Avisa quem fez a sugestão que ela foi aceita, aceita em parte ou recusada
+     * (não quando a pessoa revisou a própria sugestão).
+     */
+    private function notifySuggester(User $reviewer, VRACImage $image, ImageSuggestion $suggestion): void
+    {
+        $suggester = $suggestion->user;
+
+        if ($suggester && $suggester->id !== $reviewer->id) {
+            $suggester->notify(new ImageSuggestionReviewed($reviewer, $image, $suggestion));
+        }
     }
 }
