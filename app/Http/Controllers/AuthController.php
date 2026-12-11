@@ -150,12 +150,33 @@ class AuthController extends Controller
         ], 200);
     }
 
+    /**
+     * Preferência de avisos por e-mail
+     *
+     * Liga ou desliga os avisos por e-mail do usuário logado. O valor atual vem em `GET /me`
+     * (`user.email_notifications`). Os e-mails de verificação de conta e de senha são sempre enviados.
+     *
+     * @authenticated
+     * @bodyParam email_notifications boolean required Receber avisos por e-mail. Example: false
+     * @response 200 {"email_notifications": false}
+     */
+    public function updateNotificationPreference(Request $request)
+    {
+        $data = $request->validate(['email_notifications' => 'required|boolean']);
+
+        $user = $request->user();
+        $user->email_notifications = $data['email_notifications'];
+        $user->save();
+
+        return response()->json(['email_notifications' => $user->email_notifications]);
+    }
+
     public function me()
     {
         // Única resposta que mostra o e-mail: é o do próprio usuário logado.
         $loggedUser = Auth::user()
             ->load('collectives')
-            ->makeVisible(['email', 'email_verified_at']);
+            ->makeVisible(['email', 'email_verified_at', 'email_notifications']);
 
         return response()->json([
             'user' => $loggedUser,

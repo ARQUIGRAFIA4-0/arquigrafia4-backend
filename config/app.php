@@ -54,6 +54,9 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    // Endereço do site (frontend), usado nos links dos e-mails.
+    'frontend_url' => env('APP_FRONTEND_URL', 'https://arquigrafia.org.br'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone
