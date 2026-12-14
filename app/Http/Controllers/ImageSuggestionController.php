@@ -3,7 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\ImageSuggestion;
+use App\Models\User;
 use App\Models\VRACore\VRACImage;
+use App\Notifications\ImageSuggestionCreated;
+use App\Notifications\ImageSuggestionReviewed;
 use App\Models\VRACore\VRACSubject;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -78,6 +81,13 @@ class ImageSuggestionController extends Controller
         $suggestion->status = 'pending';
         $suggestion->payload = $request->input('payload');
         $suggestion->save();
+
+        // Avisa quem enviou a imagem (menos se a pessoa sugeriu na própria imagem).
+        if ($image->user_id !== $request->user()->id) {
+            User::find($image->user_id)?->notify(
+                new ImageSuggestionCreated($request->user(), $image, $suggestion)
+            );
+        }
 
         return response()->json([
             'suggestion' => $suggestion,
@@ -240,6 +250,8 @@ class ImageSuggestionController extends Controller
             $imageSuggestion->save();
         });
 
+        $this->notifyAuthor($request->user(), $image, $imageSuggestion);
+
         return response()->json([
             'message' => 'Sugestão revisada com sucesso.',
             'suggestion' => $imageSuggestion->fresh(['image', 'user', 'reviewer']),
@@ -278,9 +290,23 @@ class ImageSuggestionController extends Controller
         $imageSuggestion->review_note = $request->input('review_note');
         $imageSuggestion->save();
 
+        $this->notifyAuthor($request->user(), $image, $imageSuggestion);
+
         return response()->json([
             'message' => 'Sugestão rejeitada com sucesso.',
             'suggestion' => $imageSuggestion->fresh(['image', 'user', 'reviewer']),
         ]);
+    }
+
+    /** Avisa quem fez a sugestão que ela foi revisada (menos se quem revisou é a mesma pessoa). */
+    private function notifyAuthor(User $reviewer, VRACImage $image, ImageSuggestion $suggestion): void
+    {
+        if ($suggestion->user_id === $reviewer->id) {
+            return;
+        }
+
+        User::find($suggestion->user_id)?->notify(
+            new ImageSuggestionReviewed($reviewer, $image, $suggestion)
+        );
     }
 }

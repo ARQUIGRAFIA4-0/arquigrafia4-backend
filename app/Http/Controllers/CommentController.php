@@ -7,6 +7,9 @@ use App\Http\Requests\Comment\UpdateCommentRequest;
 use App\Http\Resources\CommentResource;
 use Illuminate\Http\Request;
 use App\Models\Comment;
+use App\Models\User;
+use App\Models\VRACore\VRACImage;
+use App\Notifications\ImageCommentCreated;
 use Illuminate\Http\JsonResponse;
 
 class CommentController extends Controller
@@ -52,6 +55,15 @@ class CommentController extends Controller
             'content'   => $request->content,
             'parent_id' => $request->parent_id, // null se for comentário raiz
         ]);
+
+        // Avisa quem enviou a imagem (menos se a pessoa comentou na própria imagem).
+        $image = VRACImage::find($request->image_id);
+
+        if ($image && $image->user_id !== $request->user()->id) {
+            User::find($image->user_id)?->notify(
+                new ImageCommentCreated($request->user(), $image, $comment)
+            );
+        }
 
         return (new CommentResource($comment->load('user')))
             ->response()
