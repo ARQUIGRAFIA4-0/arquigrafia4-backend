@@ -9,24 +9,65 @@ use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 /**
- * Base dos avisos por e-mail sobre o que acontece no site.
- * Vão para a fila (não atrasam a requisição) e respeitam a preferência do usuário.
- * Os e-mails de conta (verificação e senha) não usam esta classe: são sempre enviados.
+ * Base dos avisos sobre o que acontece no site.
+ *
+ * - Sempre grava na campanita (canal "database"), na hora: não depende do worker estar rodando.
+ * - Também manda e-mail, em segundo plano, se a pessoa não o desligou (ver User::wantsNotificationEmail).
+ *
+ * Cada aviso define o tipo (que o frontend usa para o texto, o ícone e o link), os dados que a
+ * campanita mostra e o e-mail. Os e-mails de conta (verificação e senha) não usam esta classe:
+ * são sempre enviados.
  */
 abstract class SiteNotification extends Notification implements ShouldQueue
 {
     use Queueable;
 
+    /**
+     * Chave de User::NOTIFICATION_EMAIL_OPTIONS que desliga o e-mail deste aviso.
+     * Nulo: sem opção própria, vai sempre que o e-mail estiver ligado.
+     */
+    protected const EMAIL_OPTION = null;
+
     public int $tries = 3;
 
     public int $backoff = 60;
 
+    public function __construct()
+    {
+        // Se a ação estiver numa transação que falhar, o e-mail não sai.
+        $this->afterCommit();
+    }
+
+    /** Tipo gravado na coluna `type`, ex.: "collective_join_request.created". */
+    abstract public function databaseType(object $notifiable): string;
+
+    /** Dados gravados na coluna `data`: o que a campanita mostra. */
+    abstract public function toArray(object $notifiable): array;
+
+    abstract public function toMail(User $notifiable): MailMessage;
+
     /**
      * @return array<int, string>
      */
-    public function via(User $notifiable): array
+    public function via(object $notifiable): array
     {
-        return $notifiable->email_notifications ? ['mail'] : [];
+        $channels = ['database'];
+
+        if ($notifiable instanceof User && $notifiable->email && $notifiable->wantsNotificationEmail(static::EMAIL_OPTION)) {
+            $channels[] = 'mail';
+        }
+
+        return $channels;
+    }
+
+    /**
+     * A campanita grava na hora; só o e-mail vai para a fila.
+     *
+     * @return array<string, string>
+     */
+    public function viaConnections(): array
+    {
+        return ['database' => 'sync'];
     }
 
     protected function message(User $notifiable, string $subject): MailMessage
