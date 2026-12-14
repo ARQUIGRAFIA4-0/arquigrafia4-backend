@@ -7,7 +7,9 @@ use App\Http\Requests\Collective\StoreCollectiveRequest;
 use App\Http\Requests\Collective\UpdateCollectiveRequest;
 use App\Http\Resources\CollectiveResource;
 use App\Models\Collective;
+use App\Notifications\CollectiveDeleted;
 use App\Support\UploadedPicture;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -121,7 +123,12 @@ class CollectiveController extends Controller
 
     public function destroy(DeleteCollectiveRequest $request, Collective $collective)
     {
+        // Todos os membros, menos quem excluiu. A lista é tirada antes de excluir.
+        $members = $collective->members()->where('users.id', '!=', $request->user()->id)->get();
+
         $collective->delete();
+
+        Notification::send($members, new CollectiveDeleted($request->user(), $collective));
 
         return new CollectiveResource($collective);
     }
