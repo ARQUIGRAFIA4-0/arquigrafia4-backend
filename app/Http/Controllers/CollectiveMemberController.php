@@ -7,6 +7,8 @@ use App\Http\Requests\Collective\UpdateMemberRequest;
 use App\Http\Resources\CollectiveResource;
 use App\Models\Collective;
 use App\Models\User;
+use App\Notifications\CollectiveMemberRemoved;
+use App\Notifications\CollectiveMemberRoleChanged;
 
 /**
  * @group Membros de Coletivos
@@ -39,9 +41,17 @@ class CollectiveMemberController extends Controller
             }
         }
 
+        $previousRole = $collective->members()->where('user_id', $user->id)->first()->pivot->role;
+        $newRole = $request->input('role');
+
         $collective->members()->updateExistingPivot($user->id, [
-            'role' => $request->input('role'),
+            'role' => $newRole,
         ]);
+
+        // Só avisa se a função mudou de fato e se foi outra pessoa quem mudou (um admin pode rebaixar a si mesmo).
+        if ($previousRole !== $newRole && $request->user()->id !== $user->id) {
+            $user->notify(new CollectiveMemberRoleChanged($request->user(), $collective, $newRole === 'admin'));
+        }
 
         $collective->load('members');
 
@@ -60,6 +70,11 @@ class CollectiveMemberController extends Controller
         }
 
         $collective->members()->detach($user->id);
+
+        // A mesma rota serve para sair do coletivo: só é "remoção" quando outra pessoa (um admin) fez a ação.
+        if ($request->user()->id !== $user->id) {
+            $user->notify(new CollectiveMemberRemoved($request->user(), $collective));
+        }
 
         $collective->load('members');
 

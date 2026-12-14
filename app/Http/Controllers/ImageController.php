@@ -8,7 +8,9 @@ use App\Http\Requests\Image\StoreImageRequest;
 use App\Http\Requests\Image\UpdateImageRequest;
 use App\Http\Resources\ImageResource;
 use App\Jobs\TileImage;
+use App\Models\Collective;
 use App\Models\Location;
+use App\Models\User;
 use App\Models\VRACore\VRACAgent;
 use App\Models\VRACore\VRACAgentRole;
 use App\Models\VRACore\VRACDate;
@@ -16,6 +18,8 @@ use App\Models\VRACore\VRACDescription;
 use App\Models\VRACore\VRACImage;
 use App\Models\VRACore\VRACRight;
 use App\Models\VRACore\VRACTitle;
+use App\Notifications\ImageDeleted;
+use App\Notifications\ImageRemovedFromCollective;
 use App\Services\ImageSearchService;
 use App\Support\UploadedPicture;
 use Illuminate\Http\Request;
@@ -275,7 +279,22 @@ class ImageController extends Controller
         VRACImage $image,
         ApplyImageChangesAction $applyImageChanges
     ) {
+        // Quem enviou a imagem e o coletivo dela, antes da mudança. Não se usa as relações do modelo
+        // aqui para não deixar um coletivo antigo guardado na resposta.
+        $uploader = User::find($image->user_id);
+        $previousCollective = $image->collective_id ? Collective::find($image->collective_id) : null;
+
         $image = $applyImageChanges->execute($image, $request->validated());
+
+        // Outra pessoa do coletivo tirou a imagem do coletivo: avisa quem a enviou.
+        if (
+            $uploader
+            && $previousCollective
+            && $uploader->id !== $request->user()->id
+            && $image->collective_id !== $previousCollective->id
+        ) {
+            $uploader->notify(new ImageRemovedFromCollective($request->user(), $image, $previousCollective));
+        }
 
         return new ImageResource($image);
     }
@@ -290,9 +309,18 @@ class ImageController extends Controller
             abort(403);
         }
 
+        // Outra pessoa do coletivo excluindo: avisa quem enviou. O aviso é montado antes de excluir,
+        // porque guarda o título da imagem.
+        $uploader = $isOwner ? null : User::find($image->user_id);
+        $deletedNotice = $uploader ? new ImageDeleted($request->user(), $image, $image->collective) : null;
+
         Storage::disk('public')->deleteDirectory($image->path('base'));
 
         $image->delete();
+
+        if ($deletedNotice) {
+            $uploader->notify($deletedNotice);
+        }
 
         Cache::forget('locations.geojson');
 
