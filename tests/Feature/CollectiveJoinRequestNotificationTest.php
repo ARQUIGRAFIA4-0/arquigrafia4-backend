@@ -5,15 +5,15 @@ namespace Tests\Feature;
 use App\Models\Collective;
 use App\Models\CollectiveJoinRequest;
 use App\Models\User;
-use App\Notifications\JoinRequestReceived;
-use App\Notifications\JoinRequestReviewed;
+use App\Notifications\CollectiveJoinRequestCreated;
+use App\Notifications\CollectiveJoinRequestReviewed;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Passport\Passport;
 use Tests\TestCase;
 
-class JoinRequestNotificationTest extends TestCase
+class CollectiveJoinRequestNotificationTest extends TestCase
 {
     use RefreshDatabase;
 
@@ -25,8 +25,8 @@ class JoinRequestNotificationTest extends TestCase
             'password' => bcrypt('password'),
         ]);
 
-        if (isset($attributes['email_notifications'])) {
-            $user->email_notifications = $attributes['email_notifications'];
+        if (isset($attributes['notification_preferences'])) {
+            $user->notification_preferences = $attributes['notification_preferences'];
             $user->save();
         }
 
@@ -44,9 +44,9 @@ class JoinRequestNotificationTest extends TestCase
         return $collective;
     }
 
-    private function pendingRequest(Collective $collective, User $user): void
+    private function pendingRequest(Collective $collective, User $user): CollectiveJoinRequest
     {
-        CollectiveJoinRequest::create([
+        return CollectiveJoinRequest::create([
             'collective_id' => $collective->id,
             'user_id' => $user->id,
             'status' => 'pending',
@@ -63,21 +63,21 @@ class JoinRequestNotificationTest extends TestCase
         Passport::actingAs($requester);
         $this->postJson("/api/collectives/{$collective->id}/join-requests")->assertCreated();
 
-        Notification::assertSentTo([$first, $second], JoinRequestReceived::class);
-        Notification::assertNotSentTo([$member, $requester], JoinRequestReceived::class);
+        Notification::assertSentTo([$first, $second], CollectiveJoinRequestCreated::class);
+        Notification::assertNotSentTo([$member, $requester], CollectiveJoinRequestCreated::class);
     }
 
     public function test_requester_is_told_when_the_request_is_approved(): void
     {
-        $this->assertReviewNotifies('approve', true);
+        $this->assertReviewNotifies('approve', 'approved');
     }
 
     public function test_requester_is_told_when_the_request_is_rejected(): void
     {
-        $this->assertReviewNotifies('reject', false);
+        $this->assertReviewNotifies('reject', 'rejected');
     }
 
-    private function assertReviewNotifies(string $action, bool $approved): void
+    private function assertReviewNotifies(string $action, string $status): void
     {
         Notification::fake();
         [$admin, $requester] = [$this->createUser(), $this->createUser()];
@@ -90,30 +90,59 @@ class JoinRequestNotificationTest extends TestCase
 
         Notification::assertSentTo(
             $requester,
-            JoinRequestReviewed::class,
-            fn (JoinRequestReviewed $notification) => $notification->approved === $approved
+            CollectiveJoinRequestReviewed::class,
+            fn (CollectiveJoinRequestReviewed $notification) => $notification->toArray($requester)['join_request']['status'] === $status
         );
-        Notification::assertNotSentTo($admin, JoinRequestReviewed::class);
+        Notification::assertNotSentTo($admin, CollectiveJoinRequestReviewed::class);
     }
 
-    public function test_user_who_turned_notifications_off_receives_nothing(): void
+    public function test_the_bell_gets_the_notification_in_the_agreed_format(): void
     {
-        Notification::fake();
-        $silent = $this->createUser(['email_notifications' => false]);
+        $admin = $this->createUser();
+        $collective = $this->createCollective($admin);
+        $requester = $this->createUser(['name' => 'Bruno']);
+
+        Passport::actingAs($requester);
+        $this->postJson("/api/collectives/{$collective->id}/join-requests")->assertCreated();
+
+        $notification = $admin->notifications()->sole();
+        $this->assertSame('collective_join_request.created', $notification->type);
+        $this->assertNull($notification->read_at);
+        $this->assertSame($requester->id, $notification->data['actor']['id']);
+        $this->assertSame('Bruno', $notification->data['actor']['name']);
+        $this->assertArrayHasKey('avatar_url', $notification->data['actor']);
+        $this->assertSame(['id' => $collective->id, 'name' => 'Coletivo Teste'], $notification->data['collective']);
+        $this->assertSame('pending', $notification->data['join_request']['status']);
+    }
+
+    public function test_user_with_email_off_still_gets_the_bell_but_no_email(): void
+    {
+        $silent = $this->createUser(['notification_preferences' => ['email_enabled' => false]]);
         $listening = $this->createUser();
         $collective = $this->createCollective($silent, $listening);
 
         Passport::actingAs($this->createUser());
         $this->postJson("/api/collectives/{$collective->id}/join-requests")->assertCreated();
 
-        Notification::assertSentTo($listening, JoinRequestReceived::class);
-        Notification::assertNotSentTo($silent, JoinRequestReceived::class);
+        $this->assertCount(1, $silent->notifications);
+        $this->assertCount(1, $listening->notifications);
+
+        $messages = app('mailer')->getSymfonyTransport()->messages();
+        $this->assertCount(1, $messages);
+        $this->assertSame($listening->email, $messages[0]->getOriginalMessage()->getTo()[0]->getAddress());
     }
 
-    public function test_notifications_go_through_the_queue(): void
+    public function test_email_goes_through_the_queue_and_the_bell_is_immediate(): void
     {
-        $this->assertInstanceOf(ShouldQueue::class, new JoinRequestReceived('id', 'Coletivo', 'Pessoa'));
-        $this->assertInstanceOf(ShouldQueue::class, new JoinRequestReviewed('id', 'Coletivo', true));
+        $notification = new CollectiveJoinRequestCreated(
+            $this->createUser(),
+            $this->createCollective(),
+            new CollectiveJoinRequest(['status' => 'pending'])
+        );
+
+        $this->assertInstanceOf(ShouldQueue::class, $notification);
+        $this->assertSame('sync', $notification->viaConnections()['database']);
+        $this->assertArrayNotHasKey('mail', $notification->viaConnections());
     }
 
     public function test_email_is_really_built_and_sent(): void
@@ -136,38 +165,13 @@ class JoinRequestNotificationTest extends TestCase
 
     public function test_a_user_name_cannot_become_a_link_in_the_email(): void
     {
-        $mail = (new JoinRequestReceived('id', 'Coletivo', '[clique aqui](https://exemplo.invalid)'))
-            ->toMail($this->createUser());
+        $admin = $this->createUser();
+        $collective = $this->createCollective($admin);
+        $requester = $this->createUser(['name' => '[clique aqui](https://exemplo.invalid)']);
+
+        $mail = (new CollectiveJoinRequestCreated($requester, $collective, new CollectiveJoinRequest(['status' => 'pending'])))
+            ->toMail($admin);
 
         $this->assertStringNotContainsString('href="https://exemplo.invalid"', (string) $mail->render());
-    }
-
-    public function test_user_can_turn_notifications_off_and_on(): void
-    {
-        $user = $this->createUser();
-        Passport::actingAs($user);
-
-        $this->getJson('/api/me')->assertOk()->assertJsonPath('user.email_notifications', true);
-
-        $this->patchJson('/api/me/notifications', ['email_notifications' => false])
-            ->assertOk()
-            ->assertJsonPath('email_notifications', false);
-        $this->assertFalse($user->fresh()->email_notifications);
-
-        $this->patchJson('/api/me/notifications', ['email_notifications' => true])->assertOk();
-        $this->assertTrue($user->fresh()->email_notifications);
-    }
-
-    public function test_preference_needs_a_value_and_a_logged_user(): void
-    {
-        $this->patchJson('/api/me/notifications', ['email_notifications' => false])->assertUnauthorized();
-
-        Passport::actingAs($this->createUser());
-        $this->patchJson('/api/me/notifications', [])->assertUnprocessable();
-    }
-
-    public function test_preference_is_not_public(): void
-    {
-        $this->assertArrayNotHasKey('email_notifications', $this->createUser()->toArray());
     }
 }

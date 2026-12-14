@@ -46,15 +46,17 @@ class User extends Authenticatable
         // O e-mail é um dado privado: só o próprio usuário o recebe (GET /api/me).
         'email',
         'email_verified_at',
-        'email_notifications',
+        // Só o próprio usuário vê, por GET /api/me/notification-preferences.
+        'notification_preferences',
     ];
 
     /**
-     * Default values, so a freshly created model already has them.
-     * @var array<string, mixed>
+     * Avisos que a pessoa pode desligar um a um no e-mail. Os demais não têm opção própria:
+     * chegam sempre que o e-mail estiver ligado (`email_enabled`).
      */
-    protected $attributes = [
-        'email_notifications' => true,
+    public const NOTIFICATION_EMAIL_OPTIONS = [
+        'image_comment_created',
+        'image_suggestion_created',
     ];
 
     /**
@@ -68,7 +70,7 @@ class User extends Authenticatable
             'name' => 'string',
             'email' => 'string',
             'email_verified_at' => 'datetime',
-            'email_notifications' => 'boolean',
+            'notification_preferences' => 'array',
             'password' => 'hashed',
             'legacy_id' => 'integer',
             'avatar_path' => 'string',
@@ -83,6 +85,43 @@ class User extends Authenticatable
                 Storage::disk('public')->delete($user->avatar_path);
             }
         });
+    }
+
+    // notificações
+
+    /**
+     * Preferências de e-mail completas: o que foi salvo e, no que não foi, o padrão (ligado).
+     *
+     * @return array{email_enabled: bool, email: array<string, bool>}
+     */
+    public function notificationPreferences(): array
+    {
+        $saved = $this->notification_preferences ?? [];
+
+        $email = [];
+        foreach (self::NOTIFICATION_EMAIL_OPTIONS as $option) {
+            $email[$option] = (bool) ($saved['email'][$option] ?? true);
+        }
+
+        return [
+            'email_enabled' => (bool) ($saved['email_enabled'] ?? true),
+            'email' => $email,
+        ];
+    }
+
+    /**
+     * Se um aviso deve ir também por e-mail. `$option` é uma chave de NOTIFICATION_EMAIL_OPTIONS;
+     * nulo para os avisos sem opção própria, que só dependem de o e-mail estar ligado.
+     */
+    public function wantsNotificationEmail(?string $option = null): bool
+    {
+        $preferences = $this->notificationPreferences();
+
+        if (! $preferences['email_enabled']) {
+            return false;
+        }
+
+        return $option === null || ($preferences['email'][$option] ?? true);
     }
 
     // relationships

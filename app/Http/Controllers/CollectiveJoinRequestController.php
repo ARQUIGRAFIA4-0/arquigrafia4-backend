@@ -8,8 +8,8 @@ use App\Http\Resources\UserResource;
 use App\Models\Collective;
 use App\Models\CollectiveJoinRequest;
 use App\Models\User;
-use App\Notifications\JoinRequestReceived;
-use App\Notifications\JoinRequestReviewed;
+use App\Notifications\CollectiveJoinRequestCreated;
+use App\Notifications\CollectiveJoinRequestReviewed;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Notification;
 
@@ -58,7 +58,7 @@ class CollectiveJoinRequestController extends Controller
 
         Notification::send(
             $collective->admins()->get(),
-            new JoinRequestReceived($collective->id, $collective->name, $user->name)
+            new CollectiveJoinRequestCreated($user, $collective, $joinRequest)
         );
 
         return response()->json(['data' => $joinRequest], 201);
@@ -131,7 +131,7 @@ class CollectiveJoinRequestController extends Controller
             $joinRequest->update(['status' => 'rejected']);
         }
 
-        $user->notify(new JoinRequestReviewed($collective->id, $collective->name, $action === 'approve'));
+        $user->notify(new CollectiveJoinRequestReviewed($request->user(), $collective, $joinRequest));
 
         return response()->json(['data' => $joinRequest->fresh()]);
     }
