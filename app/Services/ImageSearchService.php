@@ -50,6 +50,7 @@ class ImageSearchService
             ->when($filters['title'] ?? null, fn (Builder $q, string $title) => $this->filterByTitle($q, $title))
             ->when($filters['contributor'] ?? null, fn (Builder $q, string $contributor) => $this->filterByContributor($q, $contributor))
             ->when($filters['location'] ?? null, fn (Builder $q, string $location) => $this->filterByLocation($q, $location))
+            ->when(isset($filters['tombo']), fn (Builder $q) => $this->filterByTombo($q, (string) $filters['tombo']))
             ->when($filters['subject'] ?? null, fn (Builder $q, array $ids) => $this->filterBySubjectIds($q, $ids))
             ->when($filters['subject_term'] ?? null, fn (Builder $q, array $terms) => $this->filterBySubjectTerm($q, $terms))
             ->when($filters['work'] ?? null, fn (Builder $q, array $ids) => $this->filterByWorkIds($q, $ids))
@@ -87,6 +88,26 @@ class ImageSearchService
         return $query->whereHas('titles', function (Builder $q) use ($title) {
             $q->where('label', 'LIKE', '%'.$title.'%');
         });
+    }
+
+    /**
+     * Imagens cujo tombo começa com o texto buscado ("FAr78" acha "FAr78/728.3ob").
+     *
+     * Só o começo, para usar o índice da coluna e não trazer tombos que apenas contêm os mesmos
+     * dígitos. O `%` e o `_` digitados valem como texto, não como curinga. A comparação ignora
+     * maiúsculas porque a coluna usa collation case-insensitive.
+     */
+    protected function filterByTombo(Builder $query, string $tombo): Builder
+    {
+        $tombo = trim($tombo);
+
+        if ($tombo === '') {
+            return $query;
+        }
+
+        $escaped = addcslashes($tombo, '\\%_');
+
+        return $query->where('vrac_images.tombo', 'LIKE', $escaped.'%');
     }
 
     protected function filterByContributor(Builder $query, string $contributor): Builder
@@ -577,6 +598,17 @@ class ImageSearchService
      */
     protected function applyDefaultOrder(Builder $query, array $filters): Builder
     {
+        // Busca por tombo (sem texto `q`): primeiro quem tem exatamente esse tombo, depois os que só
+        // começam com ele, em ordem de tombo (estável para paginar). Sem `tombo`, nada muda abaixo.
+        $tombo = trim((string) ($filters['tombo'] ?? ''));
+
+        if ($tombo !== '' && trim((string) ($filters['q'] ?? '')) === '') {
+            return $query
+                ->orderByRaw('(vrac_images.tombo = ?) DESC', [$tombo])
+                ->orderBy('vrac_images.tombo')
+                ->orderBy('vrac_images.id');
+        }
+
         $search = (string) ($filters['q'] ?? '');
 
         if (trim($search) === '') {
